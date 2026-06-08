@@ -1,0 +1,2558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VisionX — Gesture Flute</title>
+
+  <!--
+    ⚠️ IMPORTANT: This application requires a local web server to function properly.
+    
+    CDN scripts and certain browser features don't work with file:// protocol.
+    
+    To run this locally:
+    - Python: python -m http.server 8000
+    - Node.js: npx http-server
+    - VS Code: Install "Live Server" extension and click "Go Live"
+    
+    Then open: http://localhost:8000
+  -->
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Grotesk:wght@300;400;600;700&family=Playwrite+AU+VIC+Guides&family=Doto:wght@100..900&display=swap" rel="stylesheet">
+
+  <!-- MediaPipe Tasks Vision -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.js" crossorigin="anonymous"></script>
+
+  <!-- Three.js -->
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+
+  <!-- GSAP + SplitText -->
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/SplitText.min.js"></script>
+
+
+
+  <style>
+    :root {
+      --black: #000000;
+      --cream: #F0EBE0;
+      --muted: #888888;
+      --line: #222222;
+      --cyan: rgba(0, 255, 224, 0.15);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--black);
+      color: var(--cream);
+      font-family: "Space Grotesk", sans-serif;
+    }
+
+    body {
+      -webkit-font-smoothing: antialiased;
+      text-rendering: geometricPrecision;
+    }
+
+    ::selection {
+      background: var(--cream);
+      color: var(--black);
+    }
+
+    ::-webkit-scrollbar {
+      display: none;
+    }
+
+    h1,
+    h2,
+    h3,
+    .brand,
+    .label,
+    .card-name,
+    .badge,
+    .loader-title,
+    .toast {
+      font-family: "Bebas Neue", sans-serif;
+      font-weight: 400;
+      text-transform: uppercase;
+      letter-spacing: 0;
+    }
+
+    /* Three.js canvas: fixed background, no pointer events, z-index 0 */
+    #three-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* DotField: fills the hero section, sits behind hero text */
+    #dot-field-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+    #dot-field-glow-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* Grain overlay: fixed, above Three.js canvas, below UI */
+    .grain {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      opacity: 0.045;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+      background-size: 200px 200px;
+      animation: grain 0.5s steps(1) infinite;
+      will-change: transform, background-position;
+    }
+
+    @keyframes grain {
+      0%,  100% { background-position: 0 0; }
+      10%        { background-position: -5% -10%; }
+      20%        { background-position: -15% 5%; }
+      30%        { background-position: 7% -25%; }
+      40%        { background-position: 20% 25%; }
+      50%        { background-position: -25% 10%; }
+      60%        { background-position: 15% 5%; }
+      70%        { background-position: 0% 15%; }
+      80%        { background-position: 25% 35%; }
+      90%        { background-position: -10% 10%; }
+    }
+
+    #loader {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000000;
+      opacity: 1;
+      transition: opacity 800ms ease;
+    }
+
+    #loader.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .loader-inner {
+      width: min(680px, 100vw);
+      padding: 0 80px;
+      text-align: center;
+    }
+
+    .loader-title {
+      color: #ffffff;
+      font-size: 72px;
+      line-height: 0.92;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.6; }
+    }
+
+    .status-text {
+      margin-top: 12px;
+      color: #888888;
+      font-size: 13px;
+      line-height: 1.4;
+      min-height: 1.4em; /* prevents layout shift as text changes */
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+    }
+
+    .status-text__content {
+      display: inline;
+    }
+
+    .status-text__cursor {
+      display: inline-block;
+      margin-left: 2px;
+      color: #00FFE0;
+      opacity: 1;
+      font-weight: 300;
+    }
+
+    .bar {
+      width: 100%;
+      height: 3px;
+      margin-top: 24px;
+      background: #1a1a1a;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: var(--progress, 0%);
+      background: #fff;
+      transition: width 500ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .bar-pct {
+      display: block;
+      margin-top: 10px;
+      color: #555555;
+      font-size: 11px;
+      line-height: 1;
+      text-align: right;
+    }
+
+    /* UI sits above Three.js canvas (z-index 2+) */
+    .horizontal-container {
+      position: relative;
+      z-index: 2;
+      width: 100vw;
+      height: 100vh;
+      overflow-x: scroll;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      /* No CSS snap — we handle snapping in JS after scroll ends */
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .horizontal-track {
+      display: flex;
+      flex-direction: row;
+      width: 200vw;
+      height: 100vh;
+    }
+
+    .section {
+      width: 100vw;
+      height: 100vh;
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .topbar {
+      position: absolute;
+      top: 30px;
+      left: 34px;
+      right: 34px;
+      z-index: 3;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .brand {
+      color: #ffffff;
+      font-size: 28px;
+      letter-spacing: 6px;
+      line-height: 1;
+    }
+
+    .center-kicker {
+      font-size: 11px;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      /* ShinyText effect — moving shine across the text */
+      display: inline-block;
+      background-image: linear-gradient(
+        120deg,
+        #888888 0%,
+        #888888 35%,
+        #ffffff 50%,
+        #888888 65%,
+        #888888 100%
+      );
+      background-size: 200% auto;
+      background-clip: text;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      color: transparent;
+      animation: shiny-sweep 3s linear infinite;
+    }
+
+    @keyframes shiny-sweep {
+      0%   { background-position: 150% center; }
+      100% { background-position: -50% center; }
+    }
+
+    .nav {
+      display: flex;
+      justify-content: flex-end;
+      gap: 16px;
+      color: var(--cream);
+      font-size: 14px;
+      letter-spacing: 0;
+      text-transform: uppercase;
+    }
+
+    .nav a {
+      color: var(--cream);
+      text-decoration: underline;
+      text-underline-offset: 4px;
+      cursor: pointer;
+    }
+
+    .nav a[data-target="carousel"] {
+      font-family: 'Doto', monospace;
+      font-weight: 600;
+      letter-spacing: 2px;
+    }
+
+    .hero-text {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      z-index: 3;
+      width: min(1040px, calc(100vw - 48px));
+      transform: translate(-50%, -50%);
+      text-align: center;
+      will-change: transform;
+    }
+
+    .hero-text h1 {
+      color: #ffffff;
+      font-size: clamp(64px, 10vw, 120px);
+      line-height: 0.9;
+      opacity: 0; /* hidden until GSAP takes over — prevents flash of unstyled text */
+    }
+
+    /* Wrap each line in a clip container so chars reveal cleanly */
+    .hero-text h1 .line-wrap {
+      display: block;
+      overflow: hidden;
+      padding-bottom: 0.08em; /* prevent descender clip */
+    }
+
+    /* Each split char */
+    .hero-text .char {
+      display: inline-block;
+      will-change: transform, opacity;
+    }
+
+    .hero-text p {
+      max-width: 520px;
+      margin: 22px auto 0;
+      color: #888888;
+      font-size: 14px;
+      line-height: 1.7;
+      opacity: 0;
+      transform: translateY(16px); /* slides up when GSAP animates it in */
+    }
+    .scroll-cue {
+      position: absolute;
+      bottom: 32px;
+      left: 50%;
+      z-index: 3;
+      transform: translateX(-50%);
+      color: #555555;
+      font-size: 12px;
+      text-transform: uppercase;
+      animation: cue 2s infinite;
+      white-space: nowrap;
+    }
+
+    @keyframes cue {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.3; }
+    }
+
+    /* Ensure carousel UI sits above background */
+    .section-heading {
+      position: absolute;
+      top: 60px;
+      left: 0;
+      right: 0;
+      z-index: 3;
+      text-align: center;
+    }
+
+    .section-heading h2 {
+      font-size: 56px;
+      line-height: 1;
+      /* ShinyText — slower sweep for the large heading */
+      display: inline-block;
+      background-image: linear-gradient(
+        120deg,
+        #ffffff 0%,
+        #ffffff 35%,
+        #00FFE0 50%,
+        #ffffff 65%,
+        #ffffff 100%
+      );
+      background-size: 200% auto;
+      background-clip: text;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      color: transparent;
+      animation: shiny-sweep 4s linear infinite;
+    }
+
+    .section-heading p {
+      margin-top: 10px;
+      color: #888888;
+      font-size: 13px;
+    }
+
+    .carousel-wrapper {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      perspective: 1200px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+      padding: 110px 40px 40px;
+      transform-style: preserve-3d;
+    }
+
+    .flute-card {
+      width: 220px;
+      height: 340px;
+      flex: 0 0 220px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      margin: 0 -7px;
+      padding: 28px 22px 24px;
+      background: #0a0a0a;
+      border: 1px solid #222222;
+      color: var(--cream);
+      cursor: default;
+      transform: rotateY(var(--rotate-y)) translateZ(var(--translate-z)) scale(var(--scale));
+      transform-style: preserve-3d;
+      transition: transform 0.4s cubic-bezier(0.23, 1, 0.32, 1),
+                  box-shadow 0.4s cubic-bezier(0.23, 1, 0.32, 1),
+                  opacity 0.4s ease,
+                  filter 0.4s ease,
+                  border-color 0.4s ease;
+    }
+
+    /* Active (C#) card: resting cyan glow per spec */
+    .flute-card.active {
+      --scale: 1.08;
+      border-color: #444444;
+      box-shadow: 0 0 40px rgba(0, 255, 224, 0.08), 4px 4px 0px rgba(0, 255, 224, 0.3);
+      cursor: pointer;
+      z-index: 4;
+    }
+
+    .flute-card.inactive {
+      opacity: 0.5;
+      filter: grayscale(50%);
+      z-index: 1;
+      /* Coming soon cards: disable pointer events on badge, card body still triggers toast */
+    }
+
+    .flute-card.inactive .badge {
+      pointer-events: none;
+    }
+
+    .flute-card.active:hover {
+      transform: rotateY(0deg) translateZ(20px) scale(1.1);
+      box-shadow: 0 0 60px rgba(0, 255, 224, 0.15), 4px 4px 0px rgba(0, 255, 224, 0.3);
+      transition: all 0.4s cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    .flute-image-wrap {
+      width: 100%;
+      height: 180px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform: translateZ(28px);
+    }
+
+    .flute-card img {
+      max-width: 100%;
+      max-height: 180px;
+      object-fit: contain;
+      opacity: 0.3;
+      transform: rotate(var(--img-rotate));
+    }
+
+    .flute-card.active img {
+      opacity: 0.9;
+    }
+
+    .card-name {
+      margin-top: 18px;
+      color: #ffffff;
+      font-size: 36px;
+      line-height: 1;
+      text-align: center;
+      transform: translateZ(20px);
+    }
+
+    .root-note {
+      margin-top: 10px;
+      color: #666666;
+      font-size: 12px;
+      line-height: 1;
+      transform: translateZ(18px);
+    }
+
+    .badge {
+      margin-top: auto;
+      padding: 8px 12px 7px;
+      border: 1px solid #333333;
+      color: #444444;
+      font-size: 10px;
+      letter-spacing: 2px;
+      line-height: 1;
+      transform: translateZ(22px);
+    }
+
+    .flute-card.active .badge {
+      border-color: #ffffff;
+      color: #ffffff;
+    }
+
+    .play-back-btn {
+      position: absolute;
+      top: 20px;
+      left: 40px;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 13px;
+      color: #fff;
+      cursor: pointer;
+      border: 2px solid #fff;
+      padding: 6px 14px;
+      box-shadow: 3px 3px 0px #fff;
+      letter-spacing: 1px;
+      z-index: 10;
+      transition: all 120ms ease;
+    }
+
+    .play-back-btn:hover {
+      background: #fff;
+      color: #000;
+      box-shadow: none;
+    }
+
+    .play-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 50px;
+    }
+
+    .play-title {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 48px;
+      color: #fff;
+      letter-spacing: 6px;
+    }
+
+    .play-subtitle {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 12px;
+      color: #555;
+      letter-spacing: 3px;
+    }
+
+    .play-grid {
+      display: grid;
+      grid-template-columns: 1fr 280px;
+      gap: 20px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .canvas-wrapper {
+      position: relative;
+      border: 2px solid #fff;
+      box-shadow: 4px 4px 0px #fff;
+      background: #000;
+      overflow: hidden;
+    }
+
+    #gestureCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      transform: scaleX(-1);
+    }
+
+    .canvas-no-hand {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 32px;
+      color: #333;
+      letter-spacing: 4px;
+      animation: pulse 2s infinite;
+      pointer-events: none;
+    }
+
+    .confidence-panel {
+      border: 2px solid #fff;
+      box-shadow: 4px 4px 0px #fff;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: #0a0a0a;
+    }
+
+    .panel-title {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 16px;
+      letter-spacing: 3px;
+      color: #fff;
+      border-bottom: 1px solid #222;
+      padding-bottom: 8px;
+    }
+
+    .conf-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .conf-label {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+      width: 30px;
+      flex-shrink: 0;
+    }
+
+    .conf-bar-bg {
+      flex: 1;
+      height: 6px;
+      background: #111;
+      position: relative;
+    }
+
+    .conf-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: #333;
+      transition: width 120ms ease-out, background 120ms ease;
+    }
+
+    .conf-bar-fill.active {
+      background: #00FFE0;
+    }
+
+    .conf-pct {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 11px;
+      color: #555;
+      width: 34px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .controls-row {
+      display: grid;
+      grid-template-columns: 140px 160px 1fr;
+      gap: 16px;
+    }
+
+    .control-box {
+      border: 2px solid #fff;
+      box-shadow: 4px 4px 0px #fff;
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: #0a0a0a;
+    }
+
+    .control-label {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 13px;
+      letter-spacing: 2px;
+      color: #555;
+    }
+
+    .brut-btn {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 22px;
+      letter-spacing: 3px;
+      background: #fff;
+      color: #000;
+      border: 2px solid #000;
+      box-shadow: 4px 4px 0px #000;
+      cursor: pointer;
+      padding: 4px 0;
+      transition: all 120ms ease;
+    }
+
+    .brut-btn:hover {
+      background: #000;
+      color: #fff;
+      border-color: #fff;
+      box-shadow: 4px 4px 0px #fff;
+    }
+
+    .brut-btn:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .brut-input {
+      font-family: 'Space Grotesk', monospace;
+      font-size: 18px;
+      background: #000;
+      color: #fff;
+      border: 2px solid #fff;
+      padding: 4px 8px;
+      width: 100%;
+      box-sizing: border-box;
+      outline: none;
+    }
+
+    .brut-input:focus {
+      border-color: #00FFE0;
+      box-shadow: 0 0 0 2px rgba(0, 255, 224, 0.15);
+    }
+
+    .active-note-box {
+      align-items: flex-start;
+      justify-content: center;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+
+    .active-note-box.flash {
+      animation: noteFlash 300ms ease-out forwards;
+    }
+
+    @keyframes noteFlash {
+      0%   { border-color: #00FFE0; box-shadow: 4px 4px 0px #00FFE0; }
+      100% { border-color: #fff;    box-shadow: 4px 4px 0px #fff; }
+    }
+
+    .active-note-swara {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 56px;
+      color: #fff;
+      line-height: 1;
+      letter-spacing: 4px;
+    }
+
+    .active-note-detail {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 12px;
+      color: #555;
+      letter-spacing: 1px;
+    }
+
+    .swara-strip {
+      display: flex;
+      gap: 8px;
+    }
+
+    .swara-box {
+      flex: 1;
+      border: 2px solid #fff;
+      padding: 8px 4px;
+      text-align: center;
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 18px;
+      letter-spacing: 2px;
+      color: #fff;
+      background: #000;
+      /* Active: 80ms ease; inactive return: 80ms is fine */
+      transition: background-color 80ms ease, color 80ms ease, border-color 80ms ease;
+      cursor: default;
+    }
+
+    .swara-box.active {
+      background-color: #00FFE0;
+      color: #000;
+      border-color: #00FFE0;
+    }
+
+    #play-overlay {
+      background: #0A0A0A;
+      display: flex;
+      flex-direction: column;
+      padding: 0 40px 20px 40px;
+      box-sizing: border-box;
+      gap: 16px;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      transform: translateY(100%);
+      transition: transform 480ms cubic-bezier(0.23, 1, 0.32, 1);
+      pointer-events: none;
+    }
+
+    #play-overlay.visible {
+      transform: translateY(0);
+      pointer-events: all;
+    }
+
+    /* ── ROTATING TEXT ───────────────────────────────────────────────────────── */
+    .rotating-text-pill {
+      display: inline-flex;
+      align-items: center;
+      overflow: hidden;
+      background: #000;
+      border: 2px solid #fff;
+      box-shadow: 3px 3px 0px #fff;
+      border-radius: 6px;
+      padding: 2px 16px 6px 16px;
+      margin-left: 14px;
+      font-family: 'Playwrite AU VIC Guides', cursive;
+      font-size: 0.28em;
+      line-height: 1;
+      min-width: 210px;
+      justify-content: center;
+      vertical-align: middle;
+      position: relative;
+      top: -0.06em;
+      opacity: 0; /* GSAP fades in */
+    }
+
+    .rotating-text-inner {
+      position: relative;
+      height: 1.3em;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      color: #fff;
+    }
+
+    /* ── CUSTOM SCROLLBAR ─────────────────────────────────────────────────── */
+    #custom-scrollbar {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      width: min(320px, 60vw);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      transition: opacity 300ms ease;
+    }
+
+    #custom-scrollbar.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #scrollbar-hint {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 11px;
+      letter-spacing: 3px;
+      color: rgba(255, 255, 255, 0.25);
+      text-transform: uppercase;
+      user-select: none;
+      transition: color 200ms ease;
+    }
+
+    #custom-scrollbar:hover #scrollbar-hint {
+      color: rgba(0, 255, 224, 0.5);
+    }
+
+    #scrollbar-track {
+      position: relative;
+      width: 100%;
+      height: 14px; /* expanded hit area */
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    #scrollbar-track::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.07);
+      border-radius: 100px;
+      transition: background 200ms ease;
+    }
+
+    #custom-scrollbar:hover #scrollbar-track::before {
+      background: rgba(255, 255, 255, 0.13);
+    }
+
+    #scrollbar-thumb {
+      position: absolute;
+      top: 50%;
+      left: 0;
+      transform: translateY(-50%);
+      height: 3px;
+      width: 50%;
+      background: rgba(255, 255, 255, 0.45);
+      border-radius: 100px;
+      cursor: grab;
+      box-shadow: 0 0 8px rgba(0, 255, 224, 0.12);
+      transition: height 150ms ease, background 150ms ease, box-shadow 150ms ease;
+      will-change: left, width;
+    }
+
+    #custom-scrollbar:hover #scrollbar-thumb,
+    #scrollbar-thumb.dragging {
+      height: 5px;
+      background: rgba(0, 255, 224, 0.75);
+      box-shadow: 0 0 14px rgba(0, 255, 224, 0.45);
+      cursor: grabbing;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 28px;
+      z-index: 50;
+      padding: 13px 20px 11px;
+      border: 2px solid #ffffff;
+      background: #000000;
+      color: #ffffff;
+      font-size: 18px;
+      line-height: 1;
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, 30px);
+      transition: transform 280ms ease, opacity 280ms ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    @media (max-width: 900px) {
+      .topbar {
+        top: 24px;
+        left: 22px;
+        right: 22px;
+        grid-template-columns: 1fr;
+        justify-items: center;
+        gap: 10px;
+      }
+
+      .brand,
+      .nav {
+        justify-self: center;
+      }
+
+      .carousel-wrapper {
+        justify-content: flex-start;
+        overflow-x: auto;
+        padding: 130px 32px 36px;
+        perspective: 900px;
+      }
+
+      .flute-card {
+        margin: 0 -3px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .loader-inner {
+        padding: 0 32px;
+      }
+
+      .loader-title {
+        font-size: 58px;
+      }
+
+      .center-kicker {
+        font-size: 10px;
+        letter-spacing: 2px;
+      }
+
+      .hero-text {
+        top: 53%;
+      }
+
+      .hero-text h1 {
+        font-size: clamp(58px, 17vw, 82px);
+      }
+
+      .section-heading h2 {
+        font-size: 44px;
+      }
+
+      .carousel-wrapper {
+        padding-left: 22px;
+        padding-right: 22px;
+      }
+
+      .flute-card {
+        width: 188px;
+        height: 310px;
+        flex-basis: 188px;
+        padding: 24px 18px 22px;
+      }
+
+      .flute-image-wrap {
+        height: 154px;
+      }
+
+      .card-name {
+        font-size: 31px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="loader" aria-live="polite" aria-label="Loading VisionX">
+    <div class="loader-inner">
+      <div class="loader-title">VISIONX</div>
+      <div class="status-text">
+        <span class="status-text__content" id="statusContent">Waking the instrument</span><span class="status-text__cursor" id="statusCursor">|</span>
+      </div>
+      <div class="bar">
+        <div class="bar-fill"></div>
+      </div>
+      <span class="bar-pct">0%</span>
+    </div>
+  </div>
+
+  <canvas id="three-bg" aria-hidden="true"></canvas>
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="horizontal-container">
+    <div class="horizontal-track">
+
+      <!-- SECTION 1: Hero -->
+      <section class="section" id="hero">
+        <!-- DotField: interactive dot grid behind hero content -->
+        <canvas id="dot-field-canvas" aria-hidden="true"></canvas>
+        <svg id="dot-field-glow-svg" aria-hidden="true">
+          <defs>
+            <radialGradient id="dot-field-glow-grad">
+              <stop offset="0%" stop-color="#120F17" />
+              <stop offset="100%" stop-color="transparent" />
+            </radialGradient>
+          </defs>
+          <circle id="dot-field-glow-circle" cx="-9999" cy="-9999" r="160"
+            fill="url(#dot-field-glow-grad)" style="opacity:0;will-change:opacity"/>
+        </svg>
+
+        <header class="topbar">
+          <div class="brand">VISIONX</div>
+          <div class="center-kicker">A GESTURE-BASED INSTRUMENT</div>
+          <nav class="nav" aria-label="Primary navigation">
+            <a data-target="carousel">ABOUT</a>
+          </nav>
+        </header>
+
+        <div class="hero-text" id="heroText">
+          <h1 id="heroLine1">PLAY YOUR HANDS.</h1>
+          <h1 id="heroLine2">HEAR THE
+            <span class="rotating-text-pill" id="rotatingPill" aria-live="polite">
+              <span class="rotating-text-inner" id="rotatingInner"></span>
+            </span>
+          </h1>
+          <p id="heroSub">Gesture-powered Indian classical music. No instrument required.</p>
+        </div>
+
+        <div class="scroll-cue"><strong></strong>SCROLL HORIZONTALLY</strong> TO EXPLORE &rarr;</div>
+      </section>
+
+      <!-- SECTION 2: Carousel -->
+      <section class="section" id="carousel">
+        <div class="section-heading">
+          <h2>SELECT YOUR INSTRUMENT</h2>
+          <p>Choose a flute scale to begin</p>
+        </div>
+        <div class="carousel-wrapper" id="carouselWrapper" aria-label="Flute selector"></div>
+      </section>
+
+    </div>
+  </div>
+
+  <!-- PLAY PAGE: full-screen overlay, slides up on card click -->
+  <div id="play-overlay" role="main" aria-label="Play page">
+    <div class="play-back-btn" id="backBtn" role="button" tabindex="0">← BACK</div>
+
+    <div class="play-header">
+      <span class="play-title" id="playTitle">C# FLUTE</span>
+      <span class="play-subtitle">GESTURE MODE — C# MAJOR SCALE</span>
+    </div>
+
+    <div class="play-grid">
+      <div class="canvas-wrapper">
+        <canvas id="gestureCanvas"></canvas>
+        <div class="canvas-no-hand" id="noHandMsg">RAISE YOUR HAND</div>
+      </div>
+
+      <div class="confidence-panel">
+        <div class="panel-title">GESTURE CONFIDENCE</div>
+        <div class="confidence-rows" id="confidenceRows"></div>
+      </div>
+    </div>
+
+    <div class="controls-row">
+      <div class="control-box">
+        <div class="control-label">CONTROL</div>
+        <button class="brut-btn" id="startBtn" disabled>START</button>
+      </div>
+
+      <div class="control-box">
+        <div class="control-label">COOLDOWN (MS)</div>
+        <input class="brut-input" id="cooldownInput" type="number" value="300" min="100" max="2000" step="50">
+      </div>
+
+      <div class="control-box active-note-box" id="activeNoteBox">
+        <div class="active-note-swara" id="activeSwara">—</div>
+        <div class="active-note-detail" id="activeDetail"></div>
+      </div>
+    </div>
+
+    <div class="swara-strip" id="swaraStrip"></div>
+  </div>
+
+  <!-- Custom horizontal scrollbar -->
+  <div id="custom-scrollbar" aria-hidden="true">
+    <div id="scrollbar-hint">SCROLL HORIZONTALLY</div>
+    <div id="scrollbar-track">
+      <div id="scrollbar-thumb"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    // ─── ASSET URLS ────────────────────────────────────────────────────────────
+    const ASSETS = {
+      model: 'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/gesture_recognizer_final.task',
+      flutes: {
+        'C#': 'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/C_Sharp.png',
+        'C':  'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/C.png',
+        'D':  'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/D.png',
+        'E':  'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/E.png',
+        'F':  'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/F.png',
+      },
+      audio: {
+        Sa:  'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/Sa.wav',
+        Re:  'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/Re.wav',
+        Ga:  'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/Ga.wav',
+        Ma:  'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/Ma.wav',
+        Pa:  'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/Pa.wav',
+        Dha: 'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/Dha.wav',
+        Ni:  'https://zccmrecwlvfqsftmsoxa.supabase.co/storage/v1/object/public/Test/Ni.wav',
+      }
+    };
+
+    // ─── SWARA DATA ────────────────────────────────────────────────────────────
+    const SWARA_DATA = {
+      Sa:  { note: 'C#4', freq: 277.18 },
+      Re:  { note: 'D#4', freq: 311.13 },
+      Ga:  { note: 'F4',  freq: 349.23 },
+      Ma:  { note: 'F#4', freq: 369.99 },
+      Pa:  { note: 'G#4', freq: 415.30 },
+      Dha: { note: 'A#4', freq: 466.16 },
+      Ni:  { note: 'C5',  freq: 523.25 },
+    };
+
+    const CONFIDENCE_THRESHOLD = 0.75;
+    const swaras = ['Sa', 'Re', 'Ga', 'Ma', 'Pa', 'Dha', 'Ni'];
+
+    // ─── FLUTE CATALOGUE ───────────────────────────────────────────────────────
+    const FLUTES = [
+      { key: 'C',  name: 'C FLUTE',  root: 'Root: C',       active: false, img: ASSETS.flutes['C']  },
+      { key: 'D',  name: 'D FLUTE',  root: 'Root: D',       active: false, img: ASSETS.flutes['D']  },
+      { key: 'C#', name: 'C# FLUTE', root: 'Root: C# / Db', active: true,  img: ASSETS.flutes['C#'] },
+      { key: 'E',  name: 'E FLUTE',  root: 'Root: E',       active: false, img: ASSETS.flutes['E']  },
+      { key: 'F',  name: 'F FLUTE',  root: 'Root: F',       active: false, img: ASSETS.flutes['F']  },
+    ];
+
+    // ─── DOM REFS ──────────────────────────────────────────────────────────────
+    const loader              = document.getElementById('loader');
+    const heroText            = document.getElementById('heroText');
+    const grainOverlay        = document.querySelector('.grain');
+    const horizontalContainer = document.querySelector('.horizontal-container');
+    const horizontalTrack     = document.querySelector('.horizontal-track');
+    const toast               = document.getElementById('toast');
+
+    // ─── STATE ─────────────────────────────────────────────────────────────────
+    let toastTimer       = null;
+    // Three.js
+    let scene            = null;
+    let camera           = null;
+    let renderer         = null;
+    let particles        = null;
+    let torusKnots       = [];
+    // Parallax
+    let mouseX = 0, mouseY = 0, curX = 0, curY = 0;
+    // Gesture / audio
+    let gestureRecognizer   = null;
+    let webcamStream        = null;
+    let isRunning           = false;
+    let lastTriggeredSwara  = null;
+    let lastTriggerTime     = 0;
+    let noHandFrames        = 0;
+    let lastInferenceTime   = 0;
+    let audioCtx            = null;   // created/resumed only on user gesture
+    let currentSource       = null;
+    // Audio buffers decoded during loading with a temporary context
+    const audioBuffers = {};
+
+    // ─── DOTFIELD STATE ────────────────────────────────────────────────────────
+    const dotField = {
+      dots:        [],
+      frameCount:  0,
+      size:        { w: 0, h: 0, offsetX: 0, offsetY: 0 },
+      mouse:       { x: -9999, y: -9999, prevX: -9999, prevY: -9999, speed: 0 },
+      glowOpacity: 0,
+      engagement:  0,
+      // Props (matching DotField defaults / usage example)
+      dotRadius:     1.5,
+      dotSpacing:    14,
+      cursorRadius:  500,
+      cursorForce:   0.1,
+      bulgeOnly:     true,
+      bulgeStrength: 67,
+      glowRadius:    160,
+      sparkle:       false,
+      waveAmplitude: 0,
+      gradientFrom:  'rgba(168, 85, 247, 0.35)',
+      gradientTo:    'rgba(180, 151, 207, 0.25)',
+      glowColor:     '#120F17',
+      ctx:           null,
+      glowEl:        null,
+      resizeTimer:   null,
+      speedInterval: null,
+    };
+
+    // Hidden video element for webcam feed
+    const videoEl = document.createElement('video');
+    videoEl.style.display = 'none';
+    document.body.appendChild(videoEl);
+
+    // ─── LOADING HELPERS ───────────────────────────────────────────────────────
+
+    // ── Vanilla TextType: port of React Bits TextType component ───────────────
+    // Types each new status label character-by-character using GSAP for cursor blink.
+    const textTyper = (() => {
+      let typeTimer     = null;
+      let deleteTimer   = null;
+      let currentText   = '';
+      let targetText    = '';
+      let isDeleting    = false;
+      const TYPING_SPEED  = 38;  // ms per char
+      const DELETING_SPEED = 18; // ms per char (faster delete)
+      const PAUSE_BEFORE_DELETE = 320; // ms to show full text before deleting
+
+      function getContentEl() { return document.getElementById('statusContent'); }
+      function getCursorEl()  { return document.getElementById('statusCursor'); }
+
+      function render() {
+        const el = getContentEl();
+        if (el) el.textContent = currentText;
+      }
+
+      function startDelete() {
+        isDeleting = true;
+        stepDelete();
+      }
+
+      function stepDelete() {
+        clearTimeout(deleteTimer);
+        if (currentText.length === 0) {
+          isDeleting = false;
+          stepType();
+          return;
+        }
+        currentText = currentText.slice(0, -1);
+        render();
+        deleteTimer = setTimeout(stepDelete, DELETING_SPEED);
+      }
+
+      function stepType() {
+        clearTimeout(typeTimer);
+        if (currentText.length < targetText.length) {
+          currentText += targetText[currentText.length];
+          render();
+          typeTimer = setTimeout(stepType, TYPING_SPEED);
+        }
+        // Done typing — no auto-delete, next call to setText will delete+retype
+      }
+
+      function setText(newText) {
+        clearTimeout(typeTimer);
+        clearTimeout(deleteTimer);
+        targetText = newText;
+
+        if (currentText === '') {
+          // Nothing shown yet — type straight away
+          stepType();
+        } else {
+          // Delete what's there, then type the new text
+          isDeleting = true;
+          stepDelete();
+        }
+      }
+
+      function initCursorBlink() {
+        if (typeof gsap === 'undefined') return;
+        const cursor = getCursorEl();
+        if (!cursor) return;
+        gsap.to(cursor, {
+          opacity: 0,
+          duration: 0.45,
+          repeat: -1,
+          yoyo: true,
+          ease: 'power2.inOut',
+        });
+      }
+
+      return { setText, initCursorBlink };
+    })();
+
+    function setProgress(pct, label) {
+      document.querySelector('.bar-fill').style.setProperty('--progress', pct + '%');
+      document.querySelector('.bar-pct').textContent = pct + '%';
+      // Type out the label instead of swapping it instantly
+      textTyper.setText(label);
+    }
+
+    function nextFrame() {
+      return new Promise(resolve => requestAnimationFrame(resolve));
+    }
+
+    function domReady() {
+      if (document.readyState !== 'loading') return Promise.resolve();
+      return new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+    }
+
+    function waitForGlobal(test, timeout = 10000) {
+      return new Promise((resolve, reject) => {
+        if (test()) { resolve(); return; }
+        const started = performance.now();
+        const tick = () => {
+          if (test()) { 
+            resolve(); 
+            return; 
+          }
+          if (performance.now() - started > timeout) { 
+            reject(new Error('Timeout waiting for global')); 
+            return; 
+          }
+          requestAnimationFrame(tick);
+        };
+        tick();
+      });
+    }
+
+    // ─── MODEL FETCH ───────────────────────────────────────────────────────────
+    async function fetchModel() {
+      let response;
+      try {
+        response = await fetch(ASSETS.model);
+      } catch (networkErr) {
+        showToast('Failed to load gesture model. Check your connection.');
+        // Keep START disabled — do not re-enable
+        document.getElementById('startBtn').disabled = true;
+        throw networkErr;
+      }
+      if (!response.ok) {
+        showToast('Failed to load gesture model. Check your connection.');
+        document.getElementById('startBtn').disabled = true;
+        throw new Error('Model request failed with HTTP ' + response.status);
+      }
+      window.visionxModelBytes = await response.arrayBuffer();
+    }
+
+    // ─── AUDIO PRE-DECODE (uses a TEMPORARY context — NOT for playback) ────────
+    // The decoded ArrayBuffer data is stored in audioBuffers[].
+    // A real playback AudioContext is created on the START user gesture.
+    async function preDecodeAudio() {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return; // graceful skip — will re-fetch on start
+
+      // Temporary context used only for decoding; discarded after
+      const tempCtx = new AudioContextClass();
+      const entries = Object.entries(ASSETS.audio);
+
+      await Promise.all(entries.map(async ([note, url]) => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(note + ' audio fetch failed with HTTP ' + res.status);
+        const arrayBuffer = await res.arrayBuffer();
+        // Store decoded AudioBuffer
+        audioBuffers[note] = await tempCtx.decodeAudioData(arrayBuffer);
+      }));
+
+      // Close the temp context — we don't need it for playback
+      try { tempCtx.close(); } catch (_) {}
+    }
+
+    // ─── AUDIO PLAYBACK ────────────────────────────────────────────────────────
+    // Ensures a live (non-suspended) AudioContext exists.
+    // Must only be called inside a user-gesture handler.
+    async function ensureAudioContext() {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!audioCtx) {
+        audioCtx = new AudioContextClass();
+      }
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume();
+      }
+    }
+
+    function playSwara(swara) {
+      if (!audioCtx || !audioBuffers[swara]) return;
+      if (currentSource) {
+        try { currentSource.stop(); } catch (_) {}
+        currentSource = null;
+      }
+      const src = audioCtx.createBufferSource();
+      src.buffer   = audioBuffers[swara];
+      src.loop     = true;
+      src.connect(audioCtx.destination);
+      src.start();
+      currentSource = src;
+    }
+
+    function stopSwara() {
+      if (currentSource) {
+        try { currentSource.stop(); } catch (_) {}
+        currentSource = null;
+      }
+    }
+
+    // ─── GESTURE RECOGNIZER ────────────────────────────────────────────────────
+    async function initGestureRecognizer() {
+      let GestureRecognizerClass = window.GestureRecognizer || (window.vision && window.vision.GestureRecognizer);
+      let FilesetResolverClass   = window.FilesetResolver   || (window.vision && window.vision.FilesetResolver);
+
+      if (!GestureRecognizerClass || !FilesetResolverClass) {
+        const mp = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
+        GestureRecognizerClass = mp.GestureRecognizer;
+        FilesetResolverClass   = mp.FilesetResolver;
+        window.GestureRecognizer = GestureRecognizerClass;
+        window.FilesetResolver   = FilesetResolverClass;
+      }
+      if (!GestureRecognizerClass || !FilesetResolverClass) {
+        throw new Error('MediaPipe GestureRecognizer is not available');
+      }
+
+      const vision = await FilesetResolverClass.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+      );
+      const options = {
+        baseOptions: {
+          modelAssetPath: ASSETS.model,
+          delegate: 'GPU'
+        },
+        runningMode: 'VIDEO',
+        numHands: 1,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      };
+      try {
+        gestureRecognizer = await GestureRecognizerClass.createFromOptions(vision, options);
+      } catch (_) {
+        options.baseOptions.delegate = 'CPU';
+        gestureRecognizer = await GestureRecognizerClass.createFromOptions(vision, options);
+      }
+    }
+
+    // ─── HAND SKELETON DRAWING ─────────────────────────────────────────────────
+    const HAND_CONNECTIONS = [
+      [0,1],[1,2],[2,3],[3,4],
+      [0,5],[5,6],[6,7],[7,8],
+      [0,9],[9,10],[10,11],[11,12],
+      [0,13],[13,14],[14,15],[15,16],
+      [0,17],[17,18],[18,19],[19,20],
+      [5,9],[9,13],[13,17]
+    ];
+
+    function drawHand(canvas, landmarks) {
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = 1.5;
+      HAND_CONNECTIONS.forEach(([a, b]) => {
+        ctx.beginPath();
+        ctx.moveTo(landmarks[a].x * W, landmarks[a].y * H);
+        ctx.lineTo(landmarks[b].x * W, landmarks[b].y * H);
+        ctx.stroke();
+      });
+
+      landmarks.forEach((lm, i) => {
+        ctx.beginPath();
+        ctx.arc(lm.x * W, lm.y * H, i === 0 ? 6 : 4, 0, Math.PI * 2);
+        ctx.fillStyle = i === 0 ? '#00FFE0' : '#ffffff';
+        ctx.fill();
+      });
+
+      // Bounding box
+      const xs = landmarks.map(l => l.x * W);
+      const ys = landmarks.map(l => l.y * H);
+      const minX = Math.min(...xs) - 12, maxX = Math.max(...xs) + 12;
+      const minY = Math.min(...ys) - 12, maxY = Math.max(...ys) + 12;
+      ctx.strokeStyle = '#00FFE0';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
+    }
+
+    // ─── UI UPDATERS ───────────────────────────────────────────────────────────
+    function updateConfidence(scores) {
+      // Find highest-scoring swara
+      const max = swaras.reduce((best, s) =>
+        (scores[s] || 0) > (scores[best] || 0) ? s : best, swaras[0]);
+
+      swaras.forEach(s => {
+        const pct = Math.round((scores[s] || 0) * 100);
+        const bar   = document.getElementById('bar-' + s);
+        const label = document.getElementById('pct-' + s);
+        if (!bar || !label) return;
+        bar.style.width = pct + '%';
+        label.textContent = pct + '%';
+        // Active bar = highest score AND non-zero
+        if (s === max && pct > 0) {
+          bar.classList.add('active');
+        } else {
+          bar.classList.remove('active');
+        }
+      });
+    }
+
+    function updateActiveNote(swara) {
+      const box = document.getElementById('activeNoteBox');
+      document.getElementById('activeSwara').textContent = swara || '—';
+      document.getElementById('activeDetail').textContent = swara
+        ? (SWARA_DATA[swara].note + ' — ' + SWARA_DATA[swara].freq + ' Hz')
+        : '';
+
+      swaras.forEach(s => {
+        document.getElementById('sw-' + s).classList.toggle('active', s === swara);
+      });
+
+      if (swara) {
+        // Force reflow so the animation retriggers even on the same element
+        box.classList.remove('flash');
+        void box.offsetWidth; // REQUIRED — forces reflow
+        box.classList.add('flash');
+      }
+    }
+
+    function resetConfidence() {
+      const zero = {};
+      swaras.forEach(s => zero[s] = 0);
+      updateConfidence(zero);
+    }
+
+    function buildConfidenceRows() {
+      const container = document.getElementById('confidenceRows');
+      container.innerHTML = '';
+      swaras.forEach(s => {
+        const row = document.createElement('div');
+        row.className = 'conf-row';
+        row.innerHTML = `
+          <span class="conf-label">${s}</span>
+          <div class="conf-bar-bg">
+            <div class="conf-bar-fill" id="bar-${s}"></div>
+          </div>
+          <span class="conf-pct" id="pct-${s}">0%</span>`;
+        container.appendChild(row);
+      });
+    }
+
+    function buildSwaraStrip() {
+      const strip = document.getElementById('swaraStrip');
+      strip.innerHTML = '';
+      swaras.forEach(s => {
+        const box = document.createElement('div');
+        box.className = 'swara-box';
+        box.id = 'sw-' + s;
+        box.textContent = s;
+        strip.appendChild(box);
+      });
+    }
+
+    // ─── GESTURE DETECT LOOP ───────────────────────────────────────────────────
+    // Runs inside the unified mainLoop — called each RAF tick when isRunning.
+    function runDetection(nowMs) {
+      // Throttle to ~30 fps for inference
+      if (nowMs - lastInferenceTime < 33) return;
+      lastInferenceTime = nowMs;
+
+      const canvas    = document.getElementById('gestureCanvas');
+      const ctx       = canvas.getContext('2d');
+      const noHandMsg = document.getElementById('noHandMsg');
+
+      // Keep canvas dimensions in sync with video
+      if (videoEl.videoWidth && videoEl.videoHeight) {
+        if (canvas.width  !== videoEl.videoWidth)  canvas.width  = videoEl.videoWidth;
+        if (canvas.height !== videoEl.videoHeight) canvas.height = videoEl.videoHeight;
+      }
+
+      // ORDER: clearRect → drawImage → landmarks
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (videoEl.readyState >= 2) {
+        ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+      }
+
+      const results = gestureRecognizer.recognizeForVideo(videoEl, nowMs);
+
+      if (results.landmarks && results.landmarks.length > 0) {
+        // Hand visible — reset counter
+        noHandFrames = 0;
+        noHandMsg.style.display = 'none';
+
+        drawHand(canvas, results.landmarks[0]);
+
+        // Build score map
+        const scores = {};
+        swaras.forEach(s => scores[s] = 0);
+        if (results.gestures.length > 0) {
+          results.gestures[0].forEach(g => {
+            if (Object.prototype.hasOwnProperty.call(scores, g.categoryName)) {
+              scores[g.categoryName] = g.score;
+            }
+          });
+        }
+
+        // Update bars EVERY frame (not just on note change)
+        updateConfidence(scores);
+
+        // Trigger note only above threshold
+        if (results.gestures.length > 0 && results.gestures[0].length > 0) {
+          const top     = results.gestures[0][0];
+          const label   = top.categoryName;
+          const now     = Date.now();
+          const cooldown = parseInt(document.getElementById('cooldownInput').value, 10) || 300;
+
+          if (
+            top.score >= CONFIDENCE_THRESHOLD &&
+            swaras.includes(label) &&
+            label !== lastTriggeredSwara &&   // only trigger on CHANGE
+            now - lastTriggerTime >= cooldown
+          ) {
+            lastTriggeredSwara = label;
+            lastTriggerTime    = now;
+            playSwara(label);
+            updateActiveNote(label);
+          }
+        }
+      } else {
+        noHandFrames++;
+        // After ~200 ms of no hand (~6 frames at 30 fps): stop audio
+        if (noHandFrames >= 6) {
+          noHandMsg.style.display = 'flex';
+          if (lastTriggeredSwara) {
+            stopSwara();
+            lastTriggeredSwara = null;
+            updateActiveNote(null);
+            resetConfidence();
+          }
+        }
+      }
+    }
+
+    // ─── SESSION CONTROL ───────────────────────────────────────────────────────
+    async function startSession() {
+      // AudioContext must be created/resumed inside the user-gesture handler
+      await ensureAudioContext();
+
+      if (!gestureRecognizer) {
+        await initGestureRecognizer();
+      }
+
+      webcamStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 1280, height: 720, facingMode: 'user' },
+        audio: false
+      });
+      videoEl.srcObject = webcamStream;
+      await videoEl.play();
+
+      noHandFrames = 0;
+      isRunning = true;
+      document.getElementById('startBtn').textContent = 'STOP';
+    }
+
+    function stopSession() {
+      isRunning = false;
+      if (webcamStream) {
+        webcamStream.getTracks().forEach(t => t.stop());
+        webcamStream = null;
+      }
+      videoEl.srcObject = null;
+      stopSwara();
+      lastTriggeredSwara = null;
+      noHandFrames = 0;
+      updateActiveNote(null);
+      resetConfidence();
+      document.getElementById('startBtn').textContent = 'START';
+      // Clear canvas
+      const canvas = document.getElementById('gestureCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      document.getElementById('noHandMsg').style.display = 'flex';
+    }
+
+    function drawCameraError() {
+      const canvas = document.getElementById('gestureCanvas');
+      const ctx    = canvas.getContext('2d');
+      const W = canvas.width  || 640;
+      const H = canvas.height || 360;
+      canvas.width  = W;
+      canvas.height = H;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#fff';
+      ctx.font = "bold 20px 'Bebas Neue'";
+      ctx.textAlign = 'center';
+      ctx.fillText('CAMERA ACCESS DENIED', W / 2, H / 2 - 16);
+      ctx.font = "13px 'Space Grotesk'";
+      ctx.fillStyle = '#555';
+      ctx.fillText('Allow camera permissions and refresh.', W / 2, H / 2 + 16);
+    }
+
+    function bindPlayPage() {
+      buildConfidenceRows();
+      buildSwaraStrip();
+
+      document.getElementById('backBtn').addEventListener('click', () => {
+        if (isRunning) stopSession();
+        closePlayPage();
+      });
+      document.getElementById('backBtn').addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); document.getElementById('backBtn').click(); }
+      });
+
+      document.getElementById('startBtn').addEventListener('click', () => {
+        if (isRunning) {
+          stopSession();
+        } else {
+          // AudioContext is created here, inside the user gesture handler
+          startSession().catch(err => {
+            drawCameraError();
+            showToast('Camera error: ' + err.message);
+          });
+        }
+      });
+    }
+
+    // ─── DOTFIELD — vanilla JS port of the React Bits DotField component ──────
+    // Props are stored in dotField object above; behaviour is identical to the
+    // original React component (same physics, same rendering, same glow SVG).
+    const TWO_PI = Math.PI * 2;
+
+    function dotFieldBuildDots(w, h) {
+      const df   = dotField;
+      const step = df.dotRadius + df.dotSpacing;
+      const cols = Math.floor(w / step);
+      const rows = Math.floor(h / step);
+      const padX = (w % step) / 2;
+      const padY = (h % step) / 2;
+      const dots = new Array(rows * cols);
+      let idx = 0;
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          const ax = padX + col * step + step / 2;
+          const ay = padY + row * step + step / 2;
+          dots[idx++] = { ax, ay, sx: ax, sy: ay, vx: 0, vy: 0, x: ax, y: ay };
+        }
+      }
+      df.dots = dots;
+    }
+
+    function dotFieldResize() {
+      const df     = dotField;
+      const canvas = document.getElementById('dot-field-canvas');
+      if (!canvas) return;
+      const dpr  = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+      canvas.width  = w * dpr;
+      canvas.height = h * dpr;
+      canvas.style.width  = w + 'px';
+      canvas.style.height = h + 'px';
+      df.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      df.size = {
+        w,
+        h,
+        offsetX: rect.left + window.scrollX,
+        offsetY: rect.top  + window.scrollY,
+      };
+      dotFieldBuildDots(w, h);
+    }
+
+    function initDotField() {
+      const df     = dotField;
+      const canvas = document.getElementById('dot-field-canvas');
+      if (!canvas) return;
+      df.ctx    = canvas.getContext('2d', { alpha: true });
+      df.glowEl = document.getElementById('dot-field-glow-circle');
+
+      dotFieldResize();
+
+      // Update mouse speed on a 20 ms interval — matches original component
+      df.speedInterval = setInterval(() => {
+        const m  = df.mouse;
+        const dx = m.prevX - m.x;
+        const dy = m.prevY - m.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        m.speed += (dist - m.speed) * 0.5;
+        if (m.speed < 0.001) m.speed = 0;
+        m.prevX = m.x;
+        m.prevY = m.y;
+      }, 20);
+
+      // Hero section mouse tracking (page-relative, offset-corrected)
+      const heroSection = document.getElementById('hero');
+      if (heroSection) {
+        heroSection.addEventListener('mousemove', e => {
+          const s = df.size;
+          df.mouse.x = e.pageX - s.offsetX;
+          df.mouse.y = e.pageY - s.offsetY;
+        }, { passive: true });
+        heroSection.addEventListener('mouseleave', () => {
+          df.mouse.x = -9999;
+          df.mouse.y = -9999;
+        }, { passive: true });
+      }
+
+      // Debounced resize
+      window.addEventListener('resize', () => {
+        clearTimeout(df.resizeTimer);
+        df.resizeTimer = setTimeout(dotFieldResize, 100);
+      });
+    }
+
+    // Called every frame inside mainLoop
+    function dotFieldTick(time) {
+      const df   = dotField;
+      if (!df.ctx) return;
+      df.frameCount++;
+
+      const dots = df.dots;
+      const m    = df.mouse;
+      const { w, h } = df.size;
+      const len  = dots.length;
+      const t    = df.frameCount * 0.02;
+
+      // Engagement / glow opacity
+      const targetEngagement = Math.min(m.speed / 5, 1);
+      df.engagement += (targetEngagement - df.engagement) * 0.06;
+      if (df.engagement < 0.001) df.engagement = 0;
+      const eng = df.engagement;
+
+      df.glowOpacity += (eng - df.glowOpacity) * 0.08;
+      if (df.glowEl) {
+        df.glowEl.setAttribute('cx', m.x);
+        df.glowEl.setAttribute('cy', m.y);
+        df.glowEl.style.opacity = df.glowOpacity;
+      }
+
+      // Draw
+      const ctx = df.ctx;
+      ctx.clearRect(0, 0, w, h);
+
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, df.gradientFrom);
+      grad.addColorStop(1, df.gradientTo);
+      ctx.fillStyle = grad;
+
+      const cr    = df.cursorRadius;
+      const crSq  = cr * cr;
+      const rad   = df.dotRadius / 2;
+      const isBulge = df.bulgeOnly;
+      const fc    = df.frameCount;
+
+      ctx.beginPath();
+      for (let i = 0; i < len; i++) {
+        const d  = dots[i];
+        const dx = m.x - d.ax;
+        const dy = m.y - d.ay;
+        const distSq = dx * dx + dy * dy;
+
+        if (distSq < crSq && eng > 0.01) {
+          const dist  = Math.sqrt(distSq);
+          if (isBulge) {
+            const tVal  = 1 - dist / cr;
+            const push  = tVal * tVal * df.bulgeStrength * eng;
+            const angle = Math.atan2(dy, dx);
+            d.sx += (d.ax - Math.cos(angle) * push - d.sx) * 0.15;
+            d.sy += (d.ay - Math.sin(angle) * push - d.sy) * 0.15;
+          } else {
+            const angle = Math.atan2(dy, dx);
+            const move  = (500 / dist) * (m.speed * df.cursorForce);
+            d.vx += Math.cos(angle) * -move;
+            d.vy += Math.sin(angle) * -move;
+          }
+        } else if (isBulge) {
+          d.sx += (d.ax - d.sx) * 0.1;
+          d.sy += (d.ay - d.sy) * 0.1;
+        }
+
+        if (!isBulge) {
+          d.vx *= 0.9;
+          d.vy *= 0.9;
+          d.x   = d.ax + d.vx;
+          d.y   = d.ay + d.vy;
+          d.sx += (d.x - d.sx) * 0.1;
+          d.sy += (d.y - d.sy) * 0.1;
+        }
+
+        let drawX = d.sx;
+        let drawY = d.sy;
+
+        if (df.waveAmplitude > 0) {
+          drawY += Math.sin(d.ax * 0.03 + t) * df.waveAmplitude;
+          drawX += Math.cos(d.ay * 0.03 + t * 0.7) * df.waveAmplitude * 0.5;
+        }
+
+        if (df.sparkle) {
+          const hash = ((i * 2654435761) ^ (fc >> 3)) >>> 0;
+          if ((hash % 100) < 3) {
+            ctx.moveTo(drawX + rad * 1.8, drawY);
+            ctx.arc(drawX, drawY, rad * 1.8, 0, TWO_PI);
+          } else {
+            ctx.moveTo(drawX + rad, drawY);
+            ctx.arc(drawX, drawY, rad, 0, TWO_PI);
+          }
+        } else {
+          ctx.moveTo(drawX + rad, drawY);
+          ctx.arc(drawX, drawY, rad, 0, TWO_PI);
+        }
+      }
+      ctx.fill();
+    }
+
+    // ─── THREE.JS SCENE ────────────────────────────────────────────────────────
+    function initThree() {
+      if (typeof THREE === 'undefined') {
+        console.warn('[Three.js] Not loaded - skipping background animation. This is normal if opening the file directly (file:// protocol). Serve via HTTP for full functionality.');
+        return;
+      }
+      const canvas = document.getElementById('three-bg');
+      scene    = new THREE.Scene();
+      camera   = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+      camera.position.z = 20;
+
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+      // Cap pixel ratio at 2 — no need for 3x+ on retina
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      // Particle field
+      const positions = new Float32Array(600 * 3);
+      for (let i = 0; i < positions.length; i += 3) {
+        positions[i]     = (Math.random() - 0.5) * 60;
+        positions[i + 1] = (Math.random() - 0.5) * 60;
+        positions[i + 2] = (Math.random() - 0.5) * 60;
+      }
+      const particleGeometry = new THREE.BufferGeometry();
+      particleGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const particleMaterial = new THREE.PointsMaterial({
+        size: 0.08, color: 0xffffff, transparent: true, opacity: 0.35
+      });
+      particles = new THREE.Points(particleGeometry, particleMaterial);
+      scene.add(particles);
+
+      // Torus knots
+      const geometry = new THREE.TorusKnotGeometry(3, 0.6, 120, 16);
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xffffff, wireframe: true, transparent: true, opacity: 0.03
+      });
+      [[-8, 4, -10], [10, -5, -15], [0, -8, -5]].forEach((pos, i) => {
+        const knot = new THREE.Mesh(geometry, material.clone());
+        knot.position.set(pos[0], pos[1], pos[2]);
+        knot.userData.rotationSpeed = {
+          x: 0.0012 + i * 0.0004,
+          y: 0.0018 + i * 0.0005
+        };
+        scene.add(knot);
+        torusKnots.push(knot);
+      });
+
+      // Resize handler
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        // Sync gesture canvas to video dimensions if running
+        if (isRunning && videoEl.videoWidth) {
+          const gc = document.getElementById('gestureCanvas');
+          gc.width  = videoEl.videoWidth;
+          gc.height = videoEl.videoHeight;
+        }
+      });
+    }
+
+    // ─── UNIFIED RAF LOOP ──────────────────────────────────────────────────────
+    // Single requestAnimationFrame chain for Three.js + parallax + DotField + detection.
+    function mainLoop(time) {
+      // 1. Parallax lerp (speed 0.05 — no jitter)
+      curX += (mouseX - curX) * 0.05;
+      curY += (mouseY - curY) * 0.05;
+
+      if (heroText) {
+        heroText.style.transform =
+          `translate(calc(-50% + ${curX * 15}px), calc(-50% + ${curY * 10}px))`;
+      }
+      if (grainOverlay) {
+        grainOverlay.style.transform = `translate(${curX * 4}px, ${curY * 3}px)`;
+      }
+
+      // 2. Three.js: only render when hero section is visible (perf)
+      const heroVisible = horizontalContainer.scrollLeft < window.innerWidth * 0.5;
+      if (scene && renderer && camera && heroVisible) {
+        camera.position.x += (-curX * 2 - camera.position.x) * 0.05;
+        camera.position.y += (curY * 1.5 - camera.position.y) * 0.05;
+        camera.lookAt(0, 0, 0);
+        if (particles) {
+          particles.rotation.y += 0.0008;
+          particles.rotation.x += 0.0003;
+        }
+        torusKnots.forEach(knot => {
+          knot.rotation.x += knot.userData.rotationSpeed.x;
+          knot.rotation.y += knot.userData.rotationSpeed.y;
+        });
+        renderer.render(scene, camera);
+      }
+
+      // 3. DotField tick (hero section interactive dot grid)
+      dotFieldTick(time);
+
+      // 4. Gesture detection (only when session is running)
+      if (isRunning && gestureRecognizer && videoEl.readyState >= 2) {
+        runDetection(time);
+      }
+
+      requestAnimationFrame(mainLoop);
+    }
+
+    // ─── CUSTOM SCROLLBAR ──────────────────────────────────────────────────────
+    function initScrollbar() {
+      const bar     = document.getElementById('custom-scrollbar');
+      const track   = document.getElementById('scrollbar-track');
+      const thumb   = document.getElementById('scrollbar-thumb');
+      if (!bar || !thumb) return;
+
+      // Number of sections = 2 (hero + carousel)
+      const sectionCount = 2;
+      const thumbPct = 1 / sectionCount; // thumb is 1/2 the track width
+      thumb.style.width = (thumbPct * 100) + '%';
+
+      // Update thumb position from scroll
+      function syncThumb() {
+        const maxScroll = horizontalContainer.scrollWidth - horizontalContainer.clientWidth;
+        if (maxScroll <= 0) return;
+        const progress = horizontalContainer.scrollLeft / maxScroll;
+        // Thumb travels from 0 to (trackWidth - thumbWidth)
+        const maxLeft = 100 - thumbPct * 100;
+        thumb.style.left = (progress * maxLeft) + '%';
+      }
+
+      horizontalContainer.addEventListener('scroll', syncThumb, { passive: true });
+      syncThumb();
+
+      // Click on track → jump to that position
+      track.addEventListener('click', e => {
+        if (thumb.classList.contains('dragging')) return;
+        const rect = track.getBoundingClientRect();
+        const clickX = e.clientX - rect.left;
+        const ratio  = Math.max(0, Math.min(1, clickX / rect.width));
+        const maxScroll = horizontalContainer.scrollWidth - horizontalContainer.clientWidth;
+        horizontalContainer.scrollTo({ left: ratio * maxScroll, behavior: 'smooth' });
+      });
+
+      // Drag thumb
+      let dragStartX   = 0;
+      let dragStartLeft = 0;
+      let isDragging   = false;
+
+      thumb.addEventListener('mousedown', e => {
+        isDragging = true;
+        dragStartX    = e.clientX;
+        dragStartLeft = horizontalContainer.scrollLeft;
+        thumb.classList.add('dragging');
+        e.preventDefault();
+      });
+
+      document.addEventListener('mousemove', e => {
+        if (!isDragging) return;
+        const rect     = track.getBoundingClientRect();
+        const delta    = e.clientX - dragStartX;
+        const maxScroll = horizontalContainer.scrollWidth - horizontalContainer.clientWidth;
+        const scrollDelta = (delta / rect.width) * maxScroll / (1 - thumbPct);
+        horizontalContainer.scrollLeft = Math.max(0, Math.min(maxScroll, dragStartLeft + scrollDelta));
+      });
+
+      document.addEventListener('mouseup', () => {
+        if (!isDragging) return;
+        isDragging = false;
+        thumb.classList.remove('dragging');
+      });
+
+      // Hide scrollbar when play overlay is open
+      const observer = new MutationObserver(() => {
+        const playOpen = document.getElementById('play-overlay').classList.contains('visible');
+        bar.classList.toggle('hidden', playOpen);
+      });
+      observer.observe(document.getElementById('play-overlay'), { attributes: true, attributeFilter: ['class'] });
+    }
+    function renderCarousel() {
+      const wrapper        = document.getElementById('carouselWrapper');
+      const rotations      = [-35, -18, 0, 18, 35];
+      const depths         = [-80, -40, 0, -40, -80];
+      const imageRotations = ['-12deg', '-12deg', '-12deg', '-12deg', '0deg'];
+
+      wrapper.innerHTML = FLUTES.map((flute, index) => `
+        <article
+          class="flute-card ${flute.active ? 'active' : 'inactive'}"
+          style="
+            --rotate-y: ${rotations[index]}deg;
+            --translate-z: ${depths[index]}px;
+            --scale: ${flute.active ? '1.08' : '1'};
+            --img-rotate: ${imageRotations[index]};
+          "
+          data-key="${flute.key}"
+          data-active="${flute.active}"
+          tabindex="0"
+          role="button"
+          aria-label="${flute.active ? 'Play ' + flute.name : flute.name + ' — coming soon'}">
+          <div class="flute-image-wrap">
+            <img src="${flute.img}" alt="${flute.name}" loading="eager" decoding="async">
+          </div>
+          <h3 class="card-name">${flute.name}</h3>
+          <div class="root-note">${flute.root}</div>
+          <div class="badge">${flute.active ? 'TAP TO PLAY' : 'COMING SOON'}</div>
+        </article>
+      `).join('');
+
+      wrapper.querySelectorAll('.flute-card').forEach(card => {
+        const handler = () => {
+          if (card.dataset.active === 'true') {
+            openPlayPage();
+          } else {
+            showToast(card.dataset.key + ' FLUTE — COMING SOON');
+          }
+        };
+        card.addEventListener('click', handler);
+        card.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(); }
+        });
+      });
+    }
+
+    // ─── NAVIGATION ────────────────────────────────────────────────────────────
+    function scrollToSection(id) {
+      const section = document.getElementById(id);
+      if (!section) return;
+      horizontalContainer.scrollTo({
+        left: section.offsetLeft,
+        behavior: 'smooth'
+      });
+    }
+
+    function openPlayPage() {
+      document.getElementById('play-overlay').classList.add('visible');
+    }
+
+    function closePlayPage() {
+      document.getElementById('play-overlay').classList.remove('visible');
+    }
+
+    // Wheel → horizontal scroll
+    // Wheel → horizontal scroll with momentum + settle-to-section.
+    // Works for: vertical trackpad, horizontal trackpad, mouse wheel.
+    // No CSS snap (it fights manual scrollLeft) — we snap in JS after scroll settles.
+    function initWheelScroll() {
+      let velocity    = 0;
+      let rafId       = null;
+      let settleTimer = null;
+      const friction  = 0.85;  // decay per frame — lower = stops faster
+      const scale     = 0.55;  // sensitivity multiplier
+      const sectionW  = window.innerWidth;
+
+      window.addEventListener('resize', () => { sectionW === window.innerWidth; });
+
+      function snapToNearest() {
+        const idx = Math.round(horizontalContainer.scrollLeft / window.innerWidth);
+        const target = idx * window.innerWidth;
+        horizontalContainer.scrollTo({ left: target, behavior: 'smooth' });
+      }
+
+      function step() {
+        if (Math.abs(velocity) < 0.8) {
+          velocity = 0;
+          rafId = null;
+          // Settle to nearest section after momentum dies
+          clearTimeout(settleTimer);
+          settleTimer = setTimeout(snapToNearest, 80);
+          return;
+        }
+        horizontalContainer.scrollLeft += velocity;
+        velocity *= friction;
+        rafId = requestAnimationFrame(step);
+      }
+
+      function addVelocity(delta) {
+        // Reset settle timer — user is still scrolling
+        clearTimeout(settleTimer);
+        velocity += delta * scale;
+        // Cap so a single flick can't jump more than ~1.5 sections
+        const cap = window.innerWidth * 0.06;
+        velocity = Math.max(-cap, Math.min(cap, velocity));
+        if (!rafId) rafId = requestAnimationFrame(step);
+      }
+
+      horizontalContainer.addEventListener('wheel', e => {
+        e.preventDefault();
+        // Use dominant axis — handles both vertical and horizontal trackpad
+        const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+        addVelocity(delta);
+      }, { passive: false });
+    }
+
+    // ─── TOAST (only one at a time) ────────────────────────────────────────────
+    function showToast(message) {
+      clearTimeout(toastTimer);
+      toast.classList.remove('show');
+      // Let the remove paint, then re-show
+      requestAnimationFrame(() => {
+        toast.textContent = message;
+        toast.classList.add('show');
+      });
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 2400);
+    }
+
+    // ─── INTERACTIONS ──────────────────────────────────────────────────────────
+    function bindInteractions() {
+      document.addEventListener('mousemove', e => {
+        mouseX = (e.clientX / window.innerWidth  - 0.5) * 2;
+        mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
+      });
+
+      document.querySelectorAll('[data-target]').forEach(link => {
+        link.addEventListener('click', () => scrollToSection(link.dataset.target));
+      });
+
+      // Keyboard → horizontal scroll
+      // ArrowUp/Down and PageUp/Down map to left/right section jumps.
+      // ArrowLeft/Right also work for consistency.
+      const sectionIds = ['hero', 'carousel'];
+      document.addEventListener('keydown', e => {
+        // Don't hijack when typing in an input
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        // Don't hijack when play overlay is open
+        if (document.getElementById('play-overlay').classList.contains('visible')) return;
+
+        const currentIndex = Math.round(
+          horizontalContainer.scrollLeft / horizontalContainer.clientWidth
+        );
+
+        let next = null;
+        switch (e.key) {
+          case 'ArrowDown':
+          case 'ArrowRight':
+          case 'PageDown':
+            e.preventDefault();
+            next = Math.min(currentIndex + 1, sectionIds.length - 1);
+            break;
+          case 'ArrowUp':
+          case 'ArrowLeft':
+          case 'PageUp':
+            e.preventDefault();
+            next = Math.max(currentIndex - 1, 0);
+            break;
+          case 'Home':
+            e.preventDefault();
+            next = 0;
+            break;
+          case 'End':
+            e.preventDefault();
+            next = sectionIds.length - 1;
+            break;
+        }
+
+        if (next !== null && next !== currentIndex) {
+          scrollToSection(sectionIds[next]);
+        }
+      });
+    }
+
+    // ─── LOADER HIDE ───────────────────────────────────────────────────────────
+    async function hideLoader() {
+      await new Promise(resolve => setTimeout(resolve, 600));
+      loader.classList.add('hidden');           // opacity fade starts (800ms)
+      await new Promise(resolve => setTimeout(resolve, 800));
+      loader.style.display = 'none';            // fully removed from layout
+      // Small pause so the hero is fully visible before text starts moving
+      await new Promise(resolve => setTimeout(resolve, 120));
+      initHeroAnimation();   // chars animate up — takes ~2.4s total
+      // Start rotating text AFTER the headline animation completes
+      initRotatingText(2600);
+    }
+
+    // ─── ROTATING TEXT — driven by GSAP (no CSS animation timing issues) ───────
+    function initRotatingText(delayMs) {
+      setTimeout(() => {
+        const inner = document.getElementById('rotatingInner');
+        const pill  = document.getElementById('rotatingPill');
+        if (!inner || !pill) return;
+
+        // Fade the pill in
+        gsap.to(pill, { opacity: 1, duration: 0.4, ease: 'power2.out' });
+
+        const words      = ['SWARS', 'RAGAS', 'TONES', 'NOTES', 'BEATS', 'VIBES'];
+        const INTERVAL   = 2400;
+        const STAGGER    = 0.035;
+        let currentIndex  = 0;
+        let currentWordEl = null;
+
+        function buildWordEl(word) {
+          const wordEl = document.createElement('span');
+          // Fill the inner container — position absolute, centered
+          wordEl.style.cssText = [
+            'position:absolute',
+            'top:0', 'left:0', 'right:0', 'bottom:0',
+            'display:flex',
+            'align-items:center',
+            'justify-content:center',
+            'white-space:nowrap',
+          ].join(';');
+          word.split('').forEach(ch => {
+            const s = document.createElement('span');
+            s.style.display = 'inline-block';
+            s.textContent   = ch === ' ' ? '\u00A0' : ch;
+            wordEl.appendChild(s);
+          });
+          return wordEl;
+        }
+
+        function enterWord(wordEl) {
+          const chars = Array.from(wordEl.children);
+          // Start off-screen below the clipping box
+          gsap.set(chars, { y: '120%', opacity: 0 });
+          inner.appendChild(wordEl);
+          // Animate chars up into view
+          gsap.to(chars, {
+            y: 0,
+            opacity: 1,
+            duration: 0.45,
+            ease: 'back.out(1.4)',
+            stagger: { each: STAGGER, from: 'end' },
+          });
+        }
+
+        function exitWord(wordEl) {
+          const chars = Array.from(wordEl.children);
+          gsap.to(chars, {
+            y: '-120%',
+            opacity: 0,
+            duration: 0.28,
+            ease: 'power2.in',
+            stagger: { each: STAGGER, from: 'end' },
+            onComplete: () => wordEl.remove(),
+          });
+        }
+
+        function rotate() {
+          currentIndex = (currentIndex + 1) % words.length;
+          const nextEl = buildWordEl(words[currentIndex]);
+          if (currentWordEl) exitWord(currentWordEl);
+          enterWord(nextEl);
+          currentWordEl = nextEl;
+        }
+
+        // Show first word
+        const firstEl = buildWordEl(words[0]);
+        enterWord(firstEl);
+        currentWordEl = firstEl;
+
+        setInterval(rotate, INTERVAL);
+      }, delayMs);
+    }
+
+    // ─── HERO TEXT SPLIT ANIMATION ─────────────────────────────────────────────
+    function initHeroAnimation() {
+      const line1 = document.getElementById('heroLine1');
+      const line2 = document.getElementById('heroLine2');
+      const sub   = document.getElementById('heroSub');
+      if (!line1 || !line2) return;
+
+      // Ensure gsap is loaded
+      if (typeof gsap === 'undefined') {
+        // Fallback: just show everything
+        if (sub) sub.style.opacity = '1';
+        return;
+      }
+
+      // Register SplitText if available (free in 3.13+)
+      if (typeof SplitText !== 'undefined') {
+        gsap.registerPlugin(SplitText);
+      }
+
+      // ── With SplitText ──────────────────────────────────────────────────────
+      if (typeof SplitText !== 'undefined') {
+        // Make h1s visible (overrides CSS opacity:0) then split
+        gsap.set([line1, line2], { opacity: 1 });
+        gsap.set(sub, { opacity: 0, y: 14 });
+
+        // Temporarily detach the rotating pill so SplitText doesn't split it
+        const pill = document.getElementById('rotatingPill');
+        const pillParent = pill ? pill.parentNode : null;
+        const pillPlaceholder = pill ? document.createComment('pill') : null;
+        if (pill && pillParent) {
+          pillParent.replaceChild(pillPlaceholder, pill);
+        }
+
+        const split1 = new SplitText(line1, { type: 'chars,words' });
+        const split2 = new SplitText(line2, { type: 'chars,words' });
+
+        // Restore the pill after splitting
+        if (pill && pillParent && pillPlaceholder) {
+          pillParent.replaceChild(pill, pillPlaceholder);
+        }
+
+        // Immediately hide all chars — no flash
+        gsap.set(split1.chars, { opacity: 0, y: 56 });
+        gsap.set(split2.chars, { opacity: 0, y: 56 });
+
+        const tl = gsap.timeline();
+
+        tl.to(split1.chars, {
+          opacity: 1,
+          y: 0,
+          duration: 0.9,
+          ease: 'power3.out',
+          stagger: 0.055,
+        })
+        .to(split2.chars, {
+          opacity: 1,
+          y: 0,
+          duration: 0.9,
+          ease: 'power3.out',
+          stagger: 0.055,
+        }, '-=0.6')
+        .to(sub, {
+          opacity: 1,
+          y: 0,
+          duration: 0.7,
+          ease: 'power2.out',
+        }, '-=0.2');
+
+      } else {
+        // ── Fallback: plain GSAP without SplitText ──────────────────────────
+        gsap.set([line1, line2, sub], { opacity: 0, y: 30 });
+        gsap.to([line1, line2, sub], {
+          opacity: 1,
+          y: 0,
+          duration: 0.9,
+          ease: 'power3.out',
+          stagger: 0.22,
+        });
+      }
+    }
+
+
+    // ─── BOOT SEQUENCE ─────────────────────────────────────────────────────────
+    async function boot() {
+      let modelLoadFailed = false;
+
+      try {
+        await domReady();
+        textTyper.initCursorBlink(); // start cursor blinking immediately
+        setProgress(10, 'DOM ready');
+
+        renderCarousel();
+        bindInteractions();
+        bindPlayPage();
+        initWheelScroll();
+        initScrollbar();
+
+        await document.fonts.ready;
+        setProgress(20, 'Fonts resolved');
+
+        await waitForGlobal(() => typeof THREE !== 'undefined');
+        setProgress(40, 'Three.js script loaded');
+
+        await waitForGlobal(() =>
+          typeof vision !== 'undefined' ||
+          typeof FilesetResolver !== 'undefined' ||
+          !!document.querySelector('script[src*="tasks-vision"]')
+        );
+        setProgress(55, 'MediaPipe tasks-vision script loaded');
+
+        // Step 6: fetch + init gesture model
+        setProgress(60, 'Fetching gesture model');
+        try {
+          await fetchModel();
+          await initGestureRecognizer();
+          setProgress(75, 'Gesture model ready');
+        } catch (modelErr) {
+          // Toast already shown by fetchModel(); keep START disabled
+          modelLoadFailed = true;
+          setProgress(75, 'Gesture model unavailable');
+        }
+
+        // Step 7: decode audio (temporary context — no autoplay policy issue)
+        setProgress(78, 'Decoding swaras');
+        await preDecodeAudio();
+        setProgress(90, 'Seven swaras decoded');
+
+        // Step 8: Three.js + DotField
+        initThree();
+        initDotField();
+        await nextFrame();
+        setProgress(95, 'Three.js scene initialized');
+
+        setProgress(100, 'Ready');
+
+        // Enable START only if model loaded successfully
+        if (!modelLoadFailed) {
+          document.getElementById('startBtn').disabled = false;
+        }
+
+      } catch (err) {
+        console.error('[VisionX boot error]', err);
+        setProgress(100, 'Loaded with a recoverable issue');
+        if (!renderer && typeof THREE !== 'undefined') initThree();
+        if (!dotField.ctx) initDotField();
+      } finally {
+        // Start the single unified RAF loop
+        requestAnimationFrame(mainLoop);
+        await hideLoader(); // hideLoader calls initHeroAnimation internally after fade
+      }
+    }
+
+    boot();
+  </script>
+</body>
+</html>
